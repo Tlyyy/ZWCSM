@@ -1269,14 +1269,18 @@ function getEatenDishIdsForRecentWeeks(weekCount = 1) {
 }
 
 function getRecentDishUsageCounts(weekCount = 4) {
-  const weekKeys = new Set(getRecentWeekKeys(weekCount));
+  const weekWeights = new Map(
+    getRecentWeekKeys(weekCount).map((weekKey, index) => [weekKey, Math.pow(0.65, index)]),
+  );
   const plansByWeek = getAllWeeklyPlans();
   return Object.entries(plansByWeek)
-    .filter(([weekKey]) => weekKeys.has(weekKey))
-    .flatMap(([, plans]) => plans || [])
-    .reduce((counts, plan) => {
-      (plan.dishes || []).forEach((dish) => {
-        counts[dish.id] = (counts[dish.id] || 0) + 1;
+    .filter(([weekKey]) => weekWeights.has(weekKey))
+    .reduce((counts, [weekKey, plans]) => {
+      const weekWeight = weekWeights.get(weekKey) || 0;
+      (plans || []).forEach((plan) => {
+        (plan.dishes || []).forEach((dish) => {
+          counts[dish.id] = (counts[dish.id] || 0) + weekWeight;
+        });
       });
       return counts;
     }, {});
@@ -1465,7 +1469,7 @@ function getDishTags(dish) {
   if (/豆腐|腐竹|干叶豆腐|黄豆|豆芽|豆干|豆皮/.test(name)) tags.add("豆制品");
   if (/炒蛋|蛋汤|皮蛋|鸡蛋|鸭蛋/.test(name)) tags.add("蛋类");
   if (isSoup(dish)) tags.add("汤类");
-  if (/麻辣|酸辣|辣子|泡椒|剁椒|青椒|尖椒/.test(name)) tags.add("辣口");
+  if (isSpicyDish(dish)) tags.add("辣口");
   if (hasDishCategory(dish, "干锅类") || /干锅/.test(name)) tags.add("干锅");
   if (/排骨|仔排|扇子骨|鸭子骨|鸭骨|筒骨|骨/.test(name)) tags.add("骨头类");
   if (/腊肉|咸菜|酸菜|榨菜|梅菜|外婆菜|泡菜/.test(name)) tags.add("腌腊类");
@@ -1536,12 +1540,11 @@ function calculatePlanSummary(plan, settings = getSettings()) {
 }
 
 function isVegetable(dish) {
-  return (
-    hasDishCategory(dish, "田园时蔬") ||
-    /土豆|包菜|白菜|花菜|生菜|空心菜|油麦|豆腐|豆芽|茄子|藕|黄瓜|丝瓜|苦瓜|外婆菜|杏鲍菇|咸菜小笋/.test(
-      dish.name,
-    )
-  );
+  if (hasDishCategory(dish, "田园时蔬")) return true;
+  const hasVegetableIngredient =
+    /土豆|包菜|白菜|花菜|生菜|空心菜|油麦|豆腐|豆芽|茄子|藕|黄瓜|丝瓜|苦瓜|外婆菜|杏鲍菇|咸菜小笋/.test(dish.name);
+  const hasProteinIngredient = /肉|蛋|火腿|排骨|鸡|鸭|鱼|虾|牛|猪|蛙|腰花|肝|肚|肺|肥肠/.test(dish.name);
+  return hasVegetableIngredient && !hasProteinIngredient;
 }
 
 function isSoup(dish) {
@@ -1735,11 +1738,12 @@ function getDishScore(dish, plan, settings, slot, noise = 4, context = null) {
 
   score += getDishPriceFitScore(dish, settings, slot, context);
   score += getRatingPreferenceScore(dish, context) * 0.85;
+  score += getLearnedPreferenceScore(dish, context);
   score -= getDishVarietyPenalty(dish, plan);
   score -= getContextRecentDishCount(dish, context) * (context?.fixedDishIds?.has(dish.id) ? 7 : 22);
   if (!context?.fixedDishIds?.has(dish.id)) {
-    score -= (Number(context?.recentGeneratedDishCounts?.[dish.id]) || 0) * 16;
-    if (context?.previousPlanIds?.has(dish.id)) score -= 62;
+    score -= (Number(context?.recentGeneratedDishCounts?.[dish.id]) || 0) * 18;
+    if (context?.previousPlanIds?.has(dish.id)) score -= 68;
   }
   if (nextSubtotal <= budgetBand.upperSubtotal) score += 8;
   if (nextSubtotal > budgetBand.upperSubtotal) score -= Math.min(120, (nextSubtotal - budgetBand.upperSubtotal) * 4);
@@ -1817,11 +1821,14 @@ function getDishSubtotal(plan) {
 function createRecommendationContext(candidates, settings, fixedDishes = []) {
   const targetCount = Math.max(fixedDishes.length, Math.min(getTargetDishCount(settings), candidates.length));
   const recentGeneratedDishCounts = getRecommendationHistoryDishCounts();
+  const ratings = getDishRatings();
   return {
     targetCount,
     budgetBand: getBudgetBand(settings),
     targetSubtotal: getTargetBudgetSubtotal(settings),
-    ratings: getDishRatings(),
+    ratings,
+    preferenceProfile: createPreferenceProfile(dishes, ratings),
+    learnedPreferenceScores: new Map(),
     recentDishCounts: getRecentDishUsageCounts(Math.min(4, settings.eatenWeekScope + 2)),
     previousPlanIds: new Set(currentPlan.map((dish) => dish.id)),
     recentGeneratedDishCounts,
@@ -1847,6 +1854,63 @@ function getRatingPreferenceScore(dish, context = null) {
   if (rating >= 2) return -34;
   if (rating >= 1) return -72;
   return 0;
+}
+
+function addPreferenceSignal(groups, key, signal) {
+  if (!key) return;
+  const current = groups[key] || { total: 0, count: 0 };
+  current.total += signal;
+  current.count += 1;
+  groups[key] = current;
+}
+
+function normalizePreferenceGroups(groups) {
+  return Object.fromEntries(
+    Object.entries(groups).map(([key, value]) => [key, value.total / (value.count + 1.5)]),
+  );
+}
+
+function createPreferenceProfile(allDishes, ratings) {
+  const categories = {};
+  const families = {};
+  const tags = {};
+  const tasteTags = new Set(["辣口", "重口菜", "豆制品", "蛋类", "鱼类", "内脏", "腌腊类", "油炸干煸", "骨头类", "干锅"]);
+
+  (allDishes || []).forEach((dish) => {
+    const rating = Number(ratings?.[dish.id]) || 0;
+    if (rating < 1) return;
+    const signal = rating - 3;
+    getDishCategories(dish).forEach((category) => addPreferenceSignal(categories, category, signal));
+    addPreferenceSignal(families, getDishFamily(dish), signal);
+    getDishTags(dish)
+      .filter((tag) => tasteTags.has(tag))
+      .forEach((tag) => addPreferenceSignal(tags, tag, signal));
+  });
+
+  return {
+    categories: normalizePreferenceGroups(categories),
+    families: normalizePreferenceGroups(families),
+    tags: normalizePreferenceGroups(tags),
+  };
+}
+
+function getLearnedPreferenceScore(dish, context = null) {
+  const profile = context?.preferenceProfile;
+  if (!profile) return 0;
+  if (context.learnedPreferenceScores?.has(dish.id)) return context.learnedPreferenceScores.get(dish.id);
+
+  const categories = getDishCategories(dish);
+  const categoryAffinity = Math.max(0, ...categories.map((category) => Number(profile.categories?.[category]) || 0));
+  const categoryAversion = Math.min(0, ...categories.map((category) => Number(profile.categories?.[category]) || 0));
+  const familyAffinity = Number(profile.families?.[getDishFamily(dish)]) || 0;
+  const tagAffinities = getDishTags(dish)
+    .map((tag) => Number(profile.tags?.[tag]) || 0)
+    .filter((value) => value !== 0);
+  const tagAffinity = tagAffinities.length > 0 ? tagAffinities.reduce((sum, value) => sum + value, 0) / tagAffinities.length : 0;
+  const score = categoryAffinity * 7 + categoryAversion * 9 + familyAffinity * 9 + tagAffinity * 5;
+  const normalizedScore = Math.max(-24, Math.min(24, score));
+  context.learnedPreferenceScores?.set(dish.id, normalizedScore);
+  return normalizedScore;
 }
 
 function getSlotBudgetRatio(slot, settings) {
@@ -1962,7 +2026,7 @@ function improveBudgetUsage(plan, candidates, settings, context = null) {
   const targetCount = Math.max(nextPlan.length, context?.targetCount || Math.min(getTargetDishCount(settings), candidates.length));
   let guard = 0;
 
-  while (nextPlan.length < targetCount && getDishSubtotal(nextPlan) < budgetBand.lowerSubtotal) {
+  while (nextPlan.length < targetCount) {
     const currentSubtotal = getDishSubtotal(nextPlan);
     const missingSlots = getRemainingMealSlots(settings, nextPlan);
     const preferredSlot =
@@ -1982,15 +2046,16 @@ function improveBudgetUsage(plan, candidates, settings, context = null) {
               : Math.abs(targetSubtotal - nextSubtotal) * 0.18;
         const roleBonus = getSlotPredicate(preferredSlot)(dish) ? 22 : 0;
         const preferenceScore =
-          getRatingPreferenceScore(dish, context) * 0.35 -
+          getRatingPreferenceScore(dish, context) * 0.35 +
+          getLearnedPreferenceScore(dish, context) * 0.45 -
           getDishVarietyPenalty(dish, nextPlan) * 0.55 -
           getContextRecentDishCount(dish, context) * 10 -
-          (Number(context?.recentGeneratedDishCounts?.[dish.id]) || 0) * 9;
+          (Number(context?.recentGeneratedDishCounts?.[dish.id]) || 0) * 10;
         return { dish, score: -gap + roleBonus + preferenceScore - (isOrganDish(dish) ? 16 : 0) - (isHeavyDish(dish) ? 12 : 0) };
       })
       .sort((a, b) => b.score - a.score);
 
-    if (!addable[0] || addable[0].score < -targetSubtotal * 0.14) break;
+    if (!addable[0]) break;
     addDish(nextPlan, addable[0].dish);
   }
 
@@ -2013,7 +2078,8 @@ function improveBudgetUsage(plan, candidates, settings, context = null) {
         const newGap = Math.max(0, budgetBand.lowerSubtotal - newSubtotal);
         const slotBonus = getSlotPredicate(slot)(newDish) ? 10 : 0;
         const preferenceScore =
-          getRatingPreferenceScore(newDish, context) * 0.3 -
+          getRatingPreferenceScore(newDish, context) * 0.3 +
+          getLearnedPreferenceScore(newDish, context) * 0.4 -
           getDishVarietyPenalty(newDish, nextPlan.filter((dish) => dish.id !== oldDish.id)) * 0.45 -
           getContextRecentDishCount(newDish, context) * 8 -
           (Number(context?.recentGeneratedDishCounts?.[newDish.id]) || 0) * 8;
@@ -2143,8 +2209,8 @@ function scoreMealPlan(plan, candidates, settings, fixedDishes = [], context = n
 
   score -= Math.abs(plan.length - targetCount) * 120;
   score -= fixedMissingCount * 1000;
-  score -= previousOverlapCount * 92;
-  score -= recentRecommendationOverlap * 34;
+  score -= previousOverlapCount * 78;
+  score -= recentRecommendationOverlap * 42;
   if (isRecentExactPlan) score -= 520;
   if (previousOverlapCount === plan.length && plan.length > 0) score -= 420;
   score -= getPlanCategoryDuplicates(plan) * 52;
@@ -2183,6 +2249,7 @@ function scoreMealPlan(plan, candidates, settings, fixedDishes = [], context = n
 
   plan.forEach((dish) => {
     score += getRatingPreferenceScore(dish, context) * 0.18;
+    score += getLearnedPreferenceScore(dish, context) * 0.35;
     if (isOrganDish(dish)) score -= 14;
     if (isHeavyDish(dish)) score -= 12;
     if (isSpicyDish(dish)) score -= 4;
@@ -2218,10 +2285,17 @@ function buildCandidatePlan(candidates, settings, fixedDishes = [], attempt = 0,
     addDish(plan, nextDish);
   }
 
-  while (plan.length < Math.min(targetCount, fixedDishes.length + 2)) {
+  while (plan.length < targetCount) {
     const remaining = candidates.filter((dish) => canAddDish(plan, dish, false));
     if (remaining.length === 0) break;
-    addDish(plan, remaining.sort((a, b) => a.price - b.price)[0]);
+    const currentSubtotal = getDishSubtotal(plan);
+    const withinBudget = remaining.filter((dish) => currentSubtotal + dish.price <= budgetLimit);
+    const pool = withinBudget.length > 0 ? withinBudget : remaining;
+    const fallbackSlot = plan.filter(isVegetable).length < 1 ? "vegetable" : "protein";
+    const ranked = pool
+      .map((dish) => ({ dish, score: getDishScore(dish, plan, settings, fallbackSlot, pickOptions.noise, context) }))
+      .sort((a, b) => b.score - a.score);
+    addDish(plan, ranked[0]?.dish);
   }
 
   const budgetedPlan = trimToBudget(plan, candidates, settings);
@@ -2237,7 +2311,7 @@ function getPlanSignature(plan) {
 
 function getRecommendationHistoryDishCounts() {
   return recommendationHistory.reduce((counts, item, historyIndex) => {
-    const weight = maxRecommendationHistory - historyIndex;
+    const weight = Math.pow(0.72, historyIndex);
     item.ids.forEach((id) => {
       counts[id] = (counts[id] || 0) + weight;
     });
@@ -2321,15 +2395,17 @@ function pickPlanFromTop(scoredPlans, context = null) {
   });
   const rankedPlans = freshPlans.length >= 3 ? freshPlans : uniquePlans;
   const rankedBestScore = rankedPlans[0]?.score ?? bestScore;
-  const strongPlans = rankedPlans.filter((item, index) => index < 14 && item.score >= rankedBestScore - 140);
+  const targetCount = context?.targetCount || rankedPlans[0]?.plan.length || 1;
+  const qualityWindow = Math.max(54, Math.min(90, targetCount * 18));
+  const strongPlans = rankedPlans.filter((item, index) => index < 12 && item.score >= rankedBestScore - qualityWindow);
   const pickPool = strongPlans.length > 1 ? strongPlans : rankedPlans.slice(0, Math.min(8, rankedPlans.length));
-  const lastPick = pickPool[pickPool.length - 1];
-  const cutoffScore = Math.max((lastPick?.score ?? rankedBestScore) - 1, rankedBestScore - 140);
-  const weightTotal = pickPool.reduce((sum, item, index) => sum + Math.max(1, item.score - cutoffScore + 6 - index), 0);
+  const temperature = Math.max(18, qualityWindow / 3);
+  const weights = pickPool.map((item, index) => Math.exp((item.score - rankedBestScore) / temperature) / (1 + index * 0.04));
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
   let marker = Math.random() * weightTotal;
 
   for (const [index, item] of pickPool.entries()) {
-    marker -= Math.max(1, item.score - cutoffScore + 6 - index);
+    marker -= weights[index];
     if (marker <= 0) return item.plan;
   }
 
@@ -2338,7 +2414,7 @@ function pickPlanFromTop(scoredPlans, context = null) {
 
 function generateBalancedPlan(candidates, settings, fixedDishes = []) {
   const context = createRecommendationContext(candidates, settings, fixedDishes);
-  const attempts = Math.min(240, Math.max(72, candidates.length * 4));
+  const attempts = Math.min(128, Math.max(56, candidates.length * 2));
   const scoredPlans = [];
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
