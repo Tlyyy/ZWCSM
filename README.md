@@ -47,15 +47,23 @@ npm run dev
 
 同一部署使用一个共享房间，所有持有同步口令的人都能读写该房间。应用不会自动轮询或上传。未配置时本地功能可正常使用。
 
-1. 在 Supabase SQL Editor 运行 [supabase-schema.sql](supabase-schema.sql)，沿用 `public.lunch_states`。脚本撤销旧匿名访问权限，部署时请同时升级旧版客户端与接口。
-2. 参考 [.env.example](.env.example)，在服务端的 `.env.local` 或 Vercel 环境变量里配置 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`SYNC_TOKEN` 和可选的 `SYNC_ROOM_ID`。旧版默认房间为 `zwcsm`。修改配置后重启服务。
-3. 单独生成共享口令，至少 32 个可见 ASCII 字符，不含空格。可用以下命令生成。不要把 Supabase 服务密钥用作口令。
+### 限定房间的部署方式
+
+1. 在 Supabase SQL Editor 运行 [supabase-schema.sql](supabase-schema.sql)，沿用 `public.lunch_states`。脚本撤销旧的公开权限，保留已有数据。若已启用受限同步，重新执行此脚本会暂时关闭同步，需再执行第 3 步。
+2. 在可信电脑上运行以下命令，把路径改成仓库外、仅自己可读的新文件。脚本生成两份独立的随机凭据。设备口令只写入指定文件，终端输出服务器密文和数据库策略。
 
 ```sh
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+node scripts/setup-sync.mjs ../zwcsm-token.txt
 ```
 
-在「数据管理」输入口令。空房间可直接上传，已有云端记录需先拉取并确认版本。上传前会再次对比版本，版本冲突时请先备份本地并拉取最新数据。同步按整份数据替换，暂不自动合并。同步请求体上限为 2 MiB。口令仅在弹窗打开时保留在内存里，部署时使用 HTTPS。
+3. 在 SQL Editor 执行终端输出中从 `begin;` 到 `commit;` 的 SQL。它基于 [supabase-sync.sql](supabase-sync.sql) 生成。策略只允许持有数据库凭据的请求读取、新建和更新指定房间，默认房间为 `zwcsm`。自定义房间时，SQL 的 `room_id` 和服务端的 `SYNC_ROOM_ID` 必须一致。
+4. 在 Vercel 的 Production 环境设置 `SUPABASE_URL`、`SUPABASE_ANON_KEY` 和脚本输出的 `SYNC_KEY_BOX`，再重新部署。同步口令不放入环境变量或代码。更换口令时重新执行第 2 至 4 步，同时更新 SQL 策略和密文，不必删除原房间。
+
+旧部署仍可使用 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` 和独立的随机 `SYNC_TOKEN`。此时只运行第 1 步且不设置 `SYNC_KEY_BOX`。不要把数据库密钥用作同步口令。两种方式都需 HTTPS，服务端变量不要加 `NEXT_PUBLIC_` 前缀。
+
+### 在设备间同步
+
+在「数据管理」输入口令。空房间可直接上传，已有云端记录需先拉取并确认版本。上传前会再次对比版本，版本冲突时请先导出本地备份，再拉取最新数据。同步按整份数据替换，暂不自动合并。同步请求体上限为 2 MiB。关闭弹窗会清除口令。云端保存的是可读取的菜单数据，密文保护的是服务端数据库凭据。
 
 ## 开发验证
 
