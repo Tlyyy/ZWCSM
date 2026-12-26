@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createDecipheriv, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { parseData } from "../../../data/storage";
@@ -13,10 +13,22 @@ function reply(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-function authorized(request: Request, secret: string) {
-  const actual = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret}`);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
+function decode(value: string, bytes: number) {
+  const buffer = Buffer.from(value, "base64url");
+  return buffer.length === bytes && buffer.toString("base64url") === value ? buffer : null;
+}
+
+// 与 scripts/setup-sync.mjs 的格式一致。认证失败时不向 Supabase 发送任何请求。
+function unlock(box: Buffer, token: string) {
+  const password = decode(token, 32);
+  if (!password) return null;
+  try {
+    const cipher = createDecipheriv("aes-256-gcm", password, box.subarray(0, 12));
+    cipher.setAuthTag(box.subarray(-16));
+    return Buffer.concat([cipher.update(box.subarray(12, -16)), cipher.final()]).toString("base64url");
+  } catch {
+    return null;
+  }
 }
 
 async function readUpload(request: Request) {
@@ -49,20 +61,41 @@ async function readUpload(request: Request) {
   }
 }
 
-async function sync(request: Request) {
+function syncConfig(request: Request) {
   const url = process.env.SUPABASE_URL?.trim();
+  const room = process.env.SYNC_ROOM_ID?.trim() || "zwcsm";
+  const token = /^Bearer ([!-~]+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+  const unavailable = () => reply({ error: "服务器尚未配置云端同步，仍可在本地使用。" }, 503);
+  const denied = () => reply({ error: "同步口令不正确。" }, 401);
+  if (!url) return unavailable();
+  if (process.env.SYNC_KEY_BOX !== undefined) {
+    const key = process.env.SUPABASE_ANON_KEY?.trim();
+    const box = decode(process.env.SYNC_KEY_BOX.trim(), 60);
+    if (!key || !/^[!-~]+$/.test(key) || !box) return unavailable();
+    const syncKey = unlock(box, token);
+    if (!syncKey) return denied();
+    return { url, key, room, syncKey };
+  }
+
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   const secret = process.env.SYNC_TOKEN?.trim();
-  const room = process.env.SYNC_ROOM_ID?.trim() || "zwcsm";
-  if (!url || !key || !secret || secret === key || !tokenFormat.test(secret)) {
-    return reply({ error: "服务器尚未配置云端同步，仍可在本地使用。" }, 503);
-  }
-  if (!authorized(request, secret)) return reply({ error: "同步口令不正确。" }, 401);
+  if (!key || !secret || secret === key || !tokenFormat.test(secret)) return unavailable();
+  if (token.length !== secret.length || !timingSafeEqual(Buffer.from(token), Buffer.from(secret))) return denied();
+  return { url, key, room, syncKey: null };
+}
+
+async function sync(request: Request) {
+  const config = syncConfig(request);
+  if (config instanceof Response) return config;
+  const { url, key, syncKey, room } = config;
 
   try {
     const db = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
+      global: {
+        headers: syncKey ? { "x-zwcsm-key": syncKey } : {},
+        fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+      },
     });
     const table = db.from("lunch_states");
     if (request.method === "GET" || request.method === "HEAD") {

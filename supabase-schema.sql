@@ -14,5 +14,9 @@ grant select, insert, update on table public.lunch_states to service_role;
 drop policy if exists "lunch_states_public_select" on public.lunch_states;
 drop policy if exists "lunch_states_public_insert" on public.lunch_states;
 drop policy if exists "lunch_states_public_update" on public.lunch_states;
+drop policy if exists "public read lunch states" on public.lunch_states;
+drop policy if exists "public write lunch states" on public.lunch_states;
+drop policy if exists "public update lunch states" on public.lunch_states;
+drop policy if exists "lunch_states_sync" on public.lunch_states;
 
 commit;

@@ -140,7 +140,8 @@ export default function DataManager({ data, replace, notify, onClose, revision, 
             </section>
             <section className="data-block">
               <h3><Cloud />手动云同步</h3>
-              <p>仅在已配置同步服务时可用。关闭窗口后清除口令。</p>
+              <p>在常用设备上传，换设备后用同一口令拉取。关闭窗口后清除口令。</p>
+              {revision && <p>本机对应的云端版本更新于 {new Date(revision).toLocaleString('zh-CN')}</p>}
               <input aria-label="同步口令" type="password" autoComplete="off" placeholder="输入同步口令"
                 value={token} disabled={!!busy} onChange={event => { setToken(event.target.value); setError('') }} />
               <div className="data-actions">
