@@ -1,322 +1,51 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>中午吃什么</title>
-    <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="./styles.css?v=20260707-restore-corn-rib-soup" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>中午吃什么 · 旧站数据迁移</title>
+    <style>
+      body { background: #faf8f4; color: #211e19; font: 16px/1.7 system-ui, sans-serif; margin: 0; }
+      main { max-width: 32rem; margin: 15vh auto 0; padding: 1.5rem; }
+      h1 { font-size: 1.6rem; }
+      a { display: inline-block; padding: .55rem 1rem; border-radius: .5rem; margin: .5rem .5rem 0 0; background: #d42f21; color: white; text-decoration: none; }
+      #backup { background: white; border: 1px solid #d42f21; color: #d42f21; }
+      [hidden] { display: none; }
+    </style>
   </head>
   <body>
-    <main class="app-shell">
-      <section class="hero" aria-labelledby="page-title">
-        <div class="brand-mark">江西小炒</div>
-        <div class="hero-copy">
-          <p class="eyebrow">多人午饭配置器</p>
-          <h1 id="page-title">这顿怎么点</h1>
-          <p class="subtitle">按人数、预算、餐具费和折扣，自动配一桌。</p>
-        </div>
-        <p id="sync-status" class="sync-status hero-sync-status">正在读取云端数据</p>
-      </section>
-
-      <nav class="app-tabs" aria-label="功能页签">
-        <button class="tab-button is-active" type="button" data-tab="planner">点菜</button>
-        <button class="tab-button" type="button" data-tab="weekly">本周菜单</button>
-        <button class="tab-button" type="button" data-tab="calendar">历史</button>
-        <button class="tab-button" type="button" data-tab="base">基础资料</button>
-      </nav>
-
-      <section class="tab-panel is-active" data-tab-panel="planner" aria-label="点菜">
-        <section class="control-panel" aria-label="点餐配置">
-          <div class="number-grid">
-            <label>
-              <span>人数</span>
-              <input id="people-count" type="number" min="1" max="12" value="4" />
-            </label>
-            <label>
-              <span>总预算</span>
-              <input id="total-budget" type="number" min="10" max="500" value="100" />
-            </label>
-            <label>
-              <span>餐具费/人</span>
-              <input id="tableware-fee" type="number" min="0" max="20" step="0.5" value="2" />
-            </label>
-            <label>
-              <span>折扣</span>
-              <input id="discount" type="number" min="0.1" max="1" step="0.01" value="0.90" />
-            </label>
-            <label>
-              <span>点菜数量</span>
-              <input id="dish-count" type="number" min="1" max="10" placeholder="自动" />
-            </label>
-            <label>
-              <span>菜品分类</span>
-              <select id="category">
-                <option value="all">全部分类</option>
-              </select>
-            </label>
-            <label>
-              <span>最低评分</span>
-              <select id="min-rating">
-                <option value="none">不过滤</option>
-                <option value="1">1分以上</option>
-                <option value="2">2分以上</option>
-                <option value="3" selected>3分以上</option>
-                <option value="4">4分以上</option>
-                <option value="5">5分</option>
-              </select>
-            </label>
-            <label>
-              <span>推荐模式</span>
-              <select id="meal-mode">
-                <option value="normal" selected>正常吃</option>
-                <option value="budget">省钱点</option>
-                <option value="light">清淡点</option>
-                <option value="hearty">下饭点</option>
-                <option value="treat">吃好点</option>
-              </select>
-            </label>
-            <label>
-              <span>已吃排除</span>
-              <select id="eaten-week-scope">
-                <option value="0">不排除</option>
-                <option value="1" selected>只排本周</option>
-                <option value="2">最近2周</option>
-                <option value="3">最近3周</option>
-                <option value="4">最近4周</option>
-              </select>
-            </label>
-          </div>
-
-          <fieldset class="toggle-group exclude-group">
-            <legend>排除标签</legend>
-            <div id="excluded-tags" class="category-toggles"></div>
-          </fieldset>
-        </section>
-
-        <section class="decision-panel" aria-label="今日菜单方案">
-          <div class="plan-card">
-            <div class="plan-heading">
-              <div class="plan-title-tools">
-                <p class="result-label">今日菜单方案</p>
-                <div class="plan-picker" aria-label="搜索并加入菜品">
-                  <label>
-                    <span>搜索加入</span>
-                    <input id="plan-search" type="search" placeholder="输入菜名，点加入可固定到方案" autocomplete="off" />
-                  </label>
-                  <div class="plan-search-results" id="plan-search-results"></div>
-                </div>
-              </div>
-              <p id="budget-status" class="budget-status neutral">还没生成方案</p>
-            </div>
-            <div class="explain-card" id="explain-card">
-              <strong>推荐解释</strong>
-              <p id="explain-text">生成菜单后会说明这桌为什么这样配。</p>
-            </div>
-            <div id="plan-list" class="plan-list">
-              <p class="empty-state">点一下“自动配一桌”，今天中午就有答案。</p>
-            </div>
-          </div>
-
-          <aside class="summary-card" aria-label="价格汇总">
-            <dl class="price-summary">
-              <div>
-                <dt>菜品小计</dt>
-                <dd id="dish-subtotal">0.0 元</dd>
-              </div>
-              <div>
-                <dt>餐具费</dt>
-                <dd id="tableware-total">8.0 元</dd>
-              </div>
-              <div>
-                <dt>折前总价</dt>
-                <dd id="before-discount-total">8.0 元</dd>
-              </div>
-              <div>
-                <dt>折扣</dt>
-                <dd id="discount-label">0.90</dd>
-              </div>
-              <div class="total-row">
-                <dt>折后总价</dt>
-                <dd id="final-total">7.0 元</dd>
-              </div>
-              <div>
-                <dt>人均</dt>
-                <dd id="per-person">1.8 元</dd>
-              </div>
-            </dl>
-            <div class="actions">
-              <button class="primary-action" id="generate-button" type="button">自动配一桌</button>
-              <button class="secondary-action" id="save-weekly-plan" type="button">保存本周</button>
-              <button class="secondary-action" id="copy-menu" type="button">复制菜单</button>
-              <button class="secondary-action" id="clear-plan" type="button">清空</button>
-            </div>
-            <div class="review-card" id="review-card">
-              <div class="review-card-head">
-                <strong>好评文案</strong>
-                <div class="review-actions">
-                  <button class="text-button copy-review" id="shuffle-review" type="button">换一条</button>
-                  <button class="text-button copy-review" id="copy-review" type="button">复制</button>
-                </div>
-              </div>
-              <p id="review-text">生成菜单后自动生成约 100 字好评。</p>
-            </div>
-          </aside>
-        </section>
-      </section>
-
-      <section class="weekly-board tab-panel" data-tab-panel="weekly" aria-label="本周菜单">
-        <article class="recent-card">
-          <div class="section-title">
-            <div>
-              <h2>本周菜单</h2>
-              <p class="section-subtitle">保存后的菜单会在这里记录，也会参与本周已吃排除。</p>
-            </div>
-            <button class="text-button" id="clear-weekly" type="button">清空本周</button>
-          </div>
-          <div class="weekly-backfill" aria-label="补录本周菜单">
-            <div class="weekly-backfill-head">
-              <strong>补录菜单</strong>
-              <span id="backfill-total">还没选择菜品</span>
-            </div>
-            <div class="weekly-backfill-form">
-              <label class="backfill-search">
-                <span>搜索菜品</span>
-                <input id="backfill-search" type="search" placeholder="输入菜名，点加入补录" autocomplete="off" />
-                <div class="plan-search-results backfill-search-results" id="backfill-search-results"></div>
-              </label>
-              <label>
-                <span>人数</span>
-                <input id="backfill-people" type="number" min="1" max="12" value="4" />
-              </label>
-              <label>
-                <span>时间</span>
-                <input id="backfill-datetime" type="datetime-local" />
-              </label>
-              <button class="primary-action" id="save-backfill" type="button">保存补录</button>
-              <button class="secondary-action" id="clear-backfill" type="button">清空</button>
-            </div>
-            <div class="backfill-list" id="backfill-list">
-              <p class="empty-state">先搜索菜品加入补录清单。</p>
-            </div>
-          </div>
-          <ol class="weekly-list" id="weekly-list"></ol>
-        </article>
-      </section>
-
-      <section class="calendar-board tab-panel" data-tab-panel="calendar" aria-label="吃饭记录">
-        <div class="section-title calendar-title">
-          <div>
-            <h2>历史记录</h2>
-            <p id="calendar-summary" class="calendar-summary">按月份查看保存过的菜单</p>
-          </div>
-          <div class="calendar-actions">
-            <button class="text-button" id="calendar-prev" type="button">上个月</button>
-            <strong id="calendar-month">本月</strong>
-            <button class="text-button" id="calendar-today" type="button">回到本月</button>
-            <button class="text-button" id="calendar-next" type="button">下个月</button>
-            <button class="text-button danger-action" id="clear-month-history" type="button">清空本月</button>
-          </div>
-        </div>
-        <div class="calendar-insights" id="calendar-insights" aria-label="本月吃饭概览"></div>
-        <div class="calendar-layout">
-          <aside class="calendar-record-card" aria-label="本月吃饭记录">
-            <div class="calendar-record-head">
-              <div>
-                <h3>本月菜单</h3>
-                <p>保存过的菜单按日期排列。</p>
-              </div>
-              <span id="calendar-record-count">0 天</span>
-            </div>
-            <div class="calendar-record-list" id="calendar-record-list"></div>
-          </aside>
-          <div class="calendar-month-card" aria-label="月份标记">
-            <div class="calendar-weekdays" aria-hidden="true">
-              <span>周一</span>
-              <span>周二</span>
-              <span>周三</span>
-              <span>周四</span>
-              <span>周五</span>
-              <span>周六</span>
-              <span>周日</span>
-            </div>
-            <div class="calendar-grid" id="calendar-grid"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="base-board tab-panel" data-tab-panel="base" aria-label="基础资料">
-        <nav class="base-tabs" aria-label="基础资料页签">
-          <button class="base-tab-button is-active" type="button" data-base-tab="base-menu">菜单维护</button>
-          <button class="base-tab-button" type="button" data-base-tab="base-categories">类别维护</button>
-          <button class="base-tab-button" type="button" data-base-tab="base-ratings">评分维护</button>
-        </nav>
-
-        <article class="menu-card base-panel is-active" data-base-panel="base-menu" aria-label="菜单维护">
-          <div class="section-title">
-            <div>
-              <h2>菜单维护</h2>
-              <p class="section-subtitle">维护菜品分类，点菜页只读取这里的分类结果。</p>
-            </div>
-            <span id="candidate-count">0 道菜</span>
-          </div>
-          <label class="menu-search">
-            <span>搜索菜单</span>
-            <input id="menu-search" type="search" placeholder="输入菜名或分类" autocomplete="off" />
-          </label>
-          <div class="dish-grid" id="dish-grid"></div>
-        </article>
-
-        <article class="category-card base-panel" data-base-panel="base-categories" aria-label="类别维护">
-          <div class="section-title">
-            <h2>类别管理</h2>
-            <span id="category-count">0 个分类</span>
-          </div>
-          <form class="category-form" id="category-form">
-            <label>
-              <span>新增分类</span>
-              <input id="category-name" type="text" placeholder="例如：凉拌菜" autocomplete="off" maxlength="18" />
-            </label>
-            <button class="primary-action" id="add-category" type="button">新增</button>
-          </form>
-          <div id="category-list" class="category-list"></div>
-        </article>
-
-        <article class="rating-board base-panel" data-base-panel="base-ratings" aria-label="评分维护">
-          <div class="section-title">
-            <div>
-              <h2>评分维护</h2>
-              <p class="section-subtitle">菜品评分是全局唯一的，会影响点菜时的最低评分过滤。</p>
-            </div>
-            <span id="rating-count">0 道菜</span>
-          </div>
-          <div class="rating-tools">
-            <label>
-              <span>搜索菜品</span>
-              <input id="rating-search" type="search" placeholder="输入菜名或分类" autocomplete="off" />
-            </label>
-            <label>
-              <span>维护分类</span>
-              <select id="rating-category">
-                <option value="all">全部分类</option>
-              </select>
-            </label>
-            <label>
-              <span>评分状态</span>
-              <select id="rating-status">
-                <option value="all">全部状态</option>
-                <option value="rated">已评分</option>
-                <option value="unrated">未评分</option>
-                <option value="low">低分</option>
-              </select>
-            </label>
-          </div>
-          <div class="rating-list" id="rating-list"></div>
-        </article>
-      </section>
-
+    <main>
+      <h1>中午吃什么已搬到新网址</h1>
+      <p id="message">旧站的本地数据保存在当前浏览器中。</p>
+      <a id="backup" hidden download="zwcsm-backup.json">下载旧站备份</a>
+      <a id="destination" href="https://zwcsm.vercel.app/">打开新版</a>
     </main>
-
-    <script src="./app.js?v=20260707-restore-corn-rib-soup"></script>
+    <script>
+      // GitHub Pages 使用根目录的静态入口。Vercel 上的 Next.js 直接读取同域存储。
+      const message = document.getElementById('message')
+      const backup = document.getElementById('backup')
+      try {
+        const current = localStorage.getItem('zwcsm:lunch:v3')
+        const categoryData = localStorage.getItem('lunch-picker-category-data-v1')
+        const weeklyPlans = localStorage.getItem('lunch-picker-weekly-plans-v1')
+        const dishRatings = localStorage.getItem('lunch-picker-dish-ratings-v1')
+        if ([current, categoryData, weeklyPlans, dishRatings].every(value => value === null)) {
+          location.replace(document.getElementById('destination').href)
+        } else {
+          const data = current ?? JSON.stringify({
+            app: 'ZWCSM',
+            schema: 2,
+            categoryData: JSON.parse(categoryData ?? 'null'),
+            weeklyPlans: JSON.parse(weeklyPlans ?? '{}'),
+            dishRatings: JSON.parse(dishRatings ?? '{}'),
+          })
+          backup.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+          backup.hidden = false
+          message.textContent = '此浏览器里有旧站数据。请先下载备份，再到新版的「数据管理」中选择「导入备份」。导入会替换新版的本地数据，请先备份已有记录。'
+        }
+      } catch {
+        message.textContent = '无法读取旧站数据。请保留浏览器数据，检查此网站的存储权限。'
+      }
+    </script>
   </body>
 </html>

@@ -1,7 +1,8 @@
 node_modules/
 .next/
+.vercel/
 out/
-public/index.html
-public/styles.css
-public/app.js
-.env*.local
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts

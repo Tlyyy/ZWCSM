@@ -1,3 +1,6 @@
+begin;
+
+-- 沿用已有房间和时间戳，保留旧版菜单。仅服务端可以访问。
 create table if not exists public.lunch_states (
   room_id text primary key,
   data jsonb not null default '{}'::jsonb,
@@ -5,27 +8,11 @@ create table if not exists public.lunch_states (
 );
 
 alter table public.lunch_states enable row level security;
+revoke all on table public.lunch_states from public, anon, authenticated;
+grant select, insert, update on table public.lunch_states to service_role;
 
 drop policy if exists "lunch_states_public_select" on public.lunch_states;
 drop policy if exists "lunch_states_public_insert" on public.lunch_states;
 drop policy if exists "lunch_states_public_update" on public.lunch_states;
 
--- Next.js API should use SUPABASE_SERVICE_ROLE_KEY on Vercel.
--- The service role bypasses RLS, so public browser access does not need table policies.
--- If you temporarily use SUPABASE_ANON_KEY instead, uncomment the policies below.
-
--- create policy "lunch_states_public_select"
--- on public.lunch_states
--- for select
--- using (true);
-
--- create policy "lunch_states_public_insert"
--- on public.lunch_states
--- for insert
--- with check (true);
-
--- create policy "lunch_states_public_update"
--- on public.lunch_states
--- for update
--- using (true)
--- with check (true);
+commit;
