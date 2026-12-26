@@ -83,8 +83,11 @@ dialog::backdrop { background: rgba(36, 29, 22, .38); backdrop-filter: blur(3px)
 .tag-group button { border: 1px solid var(--line); border-radius: .4375rem; padding: .4375rem .75rem; font-size: .875rem; }
 .tag-group button[aria-pressed="true"] { color: var(--red); background: var(--blush); border-color: var(--red); }
 .dish-art {
-  flex: none; display: inline-block; width: 4.25rem; aspect-ratio: 1; border-radius: 50%;
-  background: white url('/dishes.webp') 0 0 / 400% 400% no-repeat;
+  flex: none; display: inline-block; width: 4.25rem; height: auto; aspect-ratio: 1; border-radius: 50%;
+}
+.dish-initials {
+  display: inline-grid; place-items: center; background: var(--blush); color: var(--red);
+  font-size: .75rem; font-weight: 600;
 }
 .picker-search { position: relative; display: flex; align-items: center; }
 .picker-search svg { position: absolute; left: .75rem; color: var(--muted); }

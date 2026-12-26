@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, Plus, Search, X } from 'lucide-react'
 import type { Dish, Role } from '../domain/types'
 import { yuan } from '../domain/money'
+import { dishImage } from '../domain/dish-art'
 
 export const roleNames: Record<Role, string> = { meat: '荤菜', veg: '素菜', soup: '汤类', other: '配菜' }
 
@@ -58,27 +59,12 @@ export function TagGroup({ options, selected, onChange }: {
   })}</div>
 }
 
-// Decorative menu illustrations, arranged by row on one 4 × 4 sheet.
-function illustration({ name, role, tags }: Dish) {
-  if (role === 'soup') return name.includes('西红柿') ? 3 : /排骨|肉片/.test(name) ? 12 : 13
-  if (name.includes('虾')) return 7
-  if (tags.includes('鱼类')) return 6
-  if (name.includes('豆腐')) return 9
-  if (name.includes('炒蛋')) return 8
-  if (name.includes('土豆')) return 10
-  if (name.includes('花菜')) return 15
-  if (role === 'veg') return /白菜|包菜|豆芽/.test(name) ? 11 : 2
-  if (name.includes('牛肉')) return 0
-  if (/鸡|牛蛙|辣子/.test(name)) return 5
-  if (/排骨|猪蹄|粉蒸|扣肉|红烧|里脊/.test(name)) return 4
-  return /菇|木耳|笋/.test(name) ? 14 : 1
-}
-
 export function DishArt({ dish }: { dish: Dish }) {
-  const i = illustration(dish)
-  return <span className="dish-art" aria-hidden="true" style={{
-    backgroundPosition: (i % 4 * 100 / 3) + '% ' + (Math.floor(i / 4) * 100 / 3) + '%',
-  }} />
+  const src = dishImage(dish)
+  if (!src) return <span className="dish-art dish-initials" aria-hidden="true">
+    {Array.from(dish.name).slice(0, 2).join('')}
+  </span>
+  return <img className="dish-art" src={src} alt="" width={176} height={176} loading="lazy" decoding="async" />
 }
 
 interface ChoiceProps {
